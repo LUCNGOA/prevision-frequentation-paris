@@ -1,0 +1,15 @@
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+scrape_configs:
+  - job_name: udip-api            # métriques applicatives : pipelines, qualité, modèles, santé des services
+    metrics_path: /metrics
+    static_configs: [{targets: ["api:8000"]}]
+  - job_name: udip-worker         # processus worker (CPU, RAM, temps d'exécution)
+    static_configs: [{targets: ["worker:9101"]}]
+  - job_name: minio
+    metrics_path: /minio/v2/metrics/cluster
+    static_configs: [{targets: ["minio:9000"]}]
+  - job_name: prometheus
+    static_configs: [{targets: ["localhost:9090"]}]

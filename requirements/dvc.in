@@ -1,0 +1,2 @@
+# Outil de versionnement des données (hors image Docker : conflits boto3/aiobotocore)
+dvc[s3]>=3.50

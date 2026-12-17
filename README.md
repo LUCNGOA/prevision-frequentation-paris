@@ -1,51 +1,63 @@
-# Prévoir la fréquentation d'un réseau de sites urbains (démo JCDecaux)
+# Urban Data Intelligence Platform (UDIP)
 
-Projet personnel de Luc Aimé Ngoa Menye – prévoir à 7 jours la fréquentation de 79 sites parisiens,
-les regrouper par usage, et surveiller la dérive du modèle.
+Plateforme Data de bout en bout pour **prévoir à 7 jours la fréquentation quotidienne de sites urbains parisiens** : ingestion de sources publiques, Data Lake, entrepôt PostgreSQL, qualité des données, Machine Learning suivi, orchestration, API, dashboard et monitoring.
 
-## Objectif
-Aider une régie d'affichage extérieur à planifier ses campagnes : combien de passants par site, la semaine prochaine ?
+## QUICK START
 
-## Données
-- Open data Paris « Comptage vélo – données compteurs » (opendata.paris.fr), passages quotidiens.
-- 113 compteurs → 79 sites exploitables, du 16/11/2025 au 13/12/2026 (13 mois).
-- Les compteurs vélo servent de **substitut** à l'audience réelle (que JCDecaux possède et pas moi).
-- 6 jours de panne générale supprimés (22/08, 23/09, 04/10, 25/10, 11/12, 12/12 2026).
+```bash
+git clone https://github.com/LUCNGOA/prevision-frequentation-paris.git
+cd prevision-frequentation-paris
+./start.sh
+```
 
-## Méthode
-1. `src/prepare.py` : nettoyage, regroupement des compteurs par site.
-2. `src/explore.py` : profils, références simples (« même jour la semaine dernière »…).
-3. `src/forecast_lib.py` + `src/model.py` : gradient boosting (HistGradientBoosting), perte absolue,
-   variables connues 7 jours avant (retards 7/14/21/28 j, moyennes, jour de semaine, jours fériés, saison).
-4. `src/step5.py` : regroupement KMeans (3 groupes), analyse des biais, réentraînement mensuel, alerte de dérive.
+**Seul prérequis** : Docker Desktop (Compose v2) avec ~5 Go de mémoire. Le premier démarrage télécharge les données et entraîne les modèles (5 à 15 min). Les démarrages suivants prennent moins d'une minute et ne dupliquent aucune donnée.
 
-## Résultats (test = 60 derniers jours, 79 sites)
-| Méthode | Erreur (WAPE) |
+| Service | URL |
 |---|---|
-| **Modèle complet** | **15,9 %** |
-| Modèle sans calendrier | 16,7 % |
-| Moyenne des 4 mêmes jours précédents | 17,5 % |
-| Même jour la semaine dernière | 17,7 % |
-| Moyenne des 28 derniers jours | 22,5 % |
+| Dashboard (9 pages) | http://localhost:8501 |
+| API (Swagger) | http://localhost:8000/docs |
+| Prefect (orchestration) | http://localhost:4200 |
+| MinIO (Data Lake) | http://localhost:9001 |
+| MLflow (profil `mlops`) | http://localhost:5050 |
+| Grafana (profil `observability`) | http://localhost:3000 |
 
-- Jours fériés : 54,8 % → 27,7 % d'erreur. Week-ends : 32,4 % → 25,5 %. Semaine : 15,8 % → 14,9 %.
-- Le modèle bat la référence sur 58 sites sur 79.
-- Variables les plus utiles : valeur du même jour la semaine précédente, jour de semaine, jours fériés.
+Les identifiants sont générés dans `.env` au premier lancement.
 
-## Limites (à dire clairement)
-- Seulement 13 mois de données : biais saisonniers (≈ +18 % en août, ≈ −11 % en septembre en test glissant).
-- Pas de météo (API gratuite refusée : limite quotidienne).
-- Compteurs vélo ≠ audience JCDecaux.
-- Alerte de dérive (1,5 × l'erreur normale) trop sensible avec si peu d'historique.
+- **Exploitation** : `./stop.sh` · `./restart.sh` · `./status.sh` · `./logs.sh [service]` · `./healthcheck.sh` · `./reset.sh` (⚠️ efface les données).
+- **Options** : `./start.sh --core` (minimum), `--all` (+ Prometheus/Grafana), `--demo` (hors ligne, données **synthétiques** signalées partout).
 
-## Pour la suite
-Ajouter la météo, 2+ ans d'historique, les événements (grèves, salons), vérifier les pannes de compteurs.
+## Ce que fait la plateforme
 
-## Reproduire
 ```
-pip install pandas numpy scikit-learn holidays matplotlib requests
-python src/download.py
-PYTHONPATH=src python src/explore.py
-PYTHONPATH=src python src/model.py
-PYTHONPATH=src python src/step5.py
+Comptages vélo Paris (flux + archives 2024-2025) · Open-Meteo · jours fériés · vacances zone C · événements · géographie
+      │  connecteurs : retries, quotas, cache, lots horodatés, empreinte, ingestion incrémentale
+      ▼
+MinIO raw/ (immuable) → contrats de données → PostgreSQL (ref/ops) → nettoyage causal + 7 contrôles qualité
+      ▼
+analytics.site_day_features → backtest temporel (naïf, moyenne saisonnière, Ridge, Random Forest, HGB)
+      ▼
+MLflow + registre PostgreSQL (champion jamais remplacé par un modèle moins bon) → ml.forecasts J+1..J+7
+      ▼
+FastAPI · Streamlit · Prometheus/Grafana        — orchestré par Prefect : 06:00 ingestion, 06:30 préparation, 07:00 prévision, lundi entraînement
 ```
+
+## Ce qu'il faut savoir (honnêteté méthodologique)
+
+- **Aucune donnée JCDecaux.** La fréquentation est approximée par les **comptages vélo** de la Ville de Paris : c'est un flux de mobilité, pas un nombre de piétons ni une audience.
+- **Pas de fuite temporelle.** Pour prévoir J+7, le modèle n'utilise que des données disponibles au jour de la prévision (retards ≥ 7 j, `lag1` exclu, backtest avec écart d'un horizon entre entraînement et test, nettoyage causal).
+- **Météo.** Pour le passé, on utilise des prévisions archivées et non les observations, pour reproduire les conditions réelles de la prévision.
+- **Résultats** : uniquement ceux calculés par la plateforme, visibles dans le dashboard (page *Machine Learning*) et via `GET /model-performance`. Voir `docs/05_evaluation.md`.
+
+## Documentation
+
+CRISP-DM : [`docs/01_business_understanding.md`](docs/01_business_understanding.md) → [`06_deployment.md`](docs/06_deployment.md). Voir aussi [architecture](docs/architecture.md), [dictionnaire de données](docs/data_dictionary.md), [décisions techniques](docs/technical_decisions.md), [installation](docs/installation_guide.md) et [exploitation](docs/operations_guide.md).
+
+## Développement
+
+```bash
+docker run --rm -v "$PWD":/app -w /app udip-app:dev pytest     # tests unitaires (hors ligne)
+docker run --rm -v "$PWD":/app -w /app udip-app:dev ruff check src tests
+bash legacy/reproduce.sh                                          # reproduit les résultats de la v0
+```
+
+Structure : `src/udip/` (package), `migrations/` (SQL versionné), `tests/` (unit, integration, e2e), `docker/` (Prometheus, Grafana, Postgres), `legacy/` (v0 du projet, conservée et reproductible), `outputs/` (supports de présentation de la v0).
