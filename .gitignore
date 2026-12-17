@@ -1,2 +1,15 @@
 __pycache__/
-data/monthly/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.env
+.udip_status.json
+logs/
+logs_*.txt
+data/
+reports/
+/models/
+.dvc/cache
+.dvc/tmp
+.DS_Store

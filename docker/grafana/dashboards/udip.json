@@ -1,0 +1,346 @@
+{
+ "title": "UDIP — Plateforme",
+ "uid": "udip-main",
+ "schemaVersion": 39,
+ "time": {
+  "from": "now-24h",
+  "to": "now"
+ },
+ "refresh": "1m",
+ "panels": [
+  {
+   "type": "row",
+   "title": "Infrastructure",
+   "id": 1,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 0
+   },
+   "collapsed": false
+  },
+  {
+   "type": "stat",
+   "title": "Services up (1=up)",
+   "id": 2,
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 7,
+    "w": 12,
+    "x": 0,
+    "y": 1
+   },
+   "targets": [
+    {
+     "expr": "udip_service_up",
+     "refId": "A",
+     "legendFormat": "__auto"
+    }
+   ]
+  },
+  {
+   "type": "timeseries",
+   "title": "Mémoire des processus (Mo)",
+   "id": 3,
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 7,
+    "w": 12,
+    "x": 12,
+    "y": 1
+   },
+   "targets": [
+    {
+     "expr": "process_resident_memory_bytes/1e6",
+     "refId": "A",
+     "legendFormat": "__auto"
+    }
+   ]
+  },
+  {
+   "type": "timeseries",
+   "title": "Requêtes API / s",
+   "id": 4,
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 7,
+    "w": 12,
+    "x": 0,
+    "y": 8
+   },
+   "targets": [
+    {
+     "expr": "sum by (path) (rate(udip_api_requests_total[5m]))",
+     "refId": "A",
+     "legendFormat": "__auto"
+    }
+   ]
+  },
+  {
+   "type": "timeseries",
+   "title": "Latence API p95 (s)",
+   "id": 5,
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 7,
+    "w": 12,
+    "x": 12,
+    "y": 8
+   },
+   "targets": [
+    {
+     "expr": "histogram_quantile(0.95, sum by (le) (rate(udip_api_request_seconds_bucket[5m])))",
+     "refId": "A",
+     "legendFormat": "__auto"
+    }
+   ]
+  },
+  {
+   "type": "row",
+   "title": "Pipelines",
+   "id": 6,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 15
+   },
+   "collapsed": false
+  },
+  {
+   "type": "stat",
+   "title": "Dernier run réussi (1=oui)",
+   "id": 7,
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 7,
+    "w": 12,
+    "x": 0,
+    "y": 16
+   },
+   "targets": [
+    {
+     "expr": "udip_pipeline_last_run_success",
+     "refId": "A",
+     "legendFormat": "__auto"
+    }
+   ]
+  },
+  {
+   "type": "stat",
+   "title": "Durée du dernier run (s)",
+   "id": 8,
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 7,
+    "w": 12,
+    "x": 12,
+    "y": 16
+   },
+   "targets": [
+    {
+     "expr": "udip_pipeline_last_run_duration_seconds",
+     "refId": "A",
+     "legendFormat": "__auto"
+    }
+   ]
+  },
+  {
+   "type": "bargauge",
+   "title": "Heures depuis le dernier succès par source",
+   "id": 9,
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 7,
+    "w": 12,
+    "x": 0,
+    "y": 23
+   },
+   "targets": [
+    {
+     "expr": "udip_source_hours_since_success",
+     "refId": "A",
+     "legendFormat": "__auto"
+    }
+   ]
+  },
+  {
+   "type": "bargauge",
+   "title": "Lots ingérés par statut",
+   "id": 10,
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 7,
+    "w": 12,
+    "x": 12,
+    "y": 23
+   },
+   "targets": [
+    {
+     "expr": "udip_ingestion_batches",
+     "refId": "A",
+     "legendFormat": "__auto"
+    }
+   ]
+  },
+  {
+   "type": "row",
+   "title": "Qualité des données",
+   "id": 11,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 30
+   },
+   "collapsed": false
+  },
+  {
+   "type": "bargauge",
+   "title": "Contrôles qualité par statut",
+   "id": 12,
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 7,
+    "w": 12,
+    "x": 0,
+    "y": 31
+   },
+   "targets": [
+    {
+     "expr": "udip_data_quality_checks",
+     "refId": "A",
+     "legendFormat": "__auto"
+    }
+   ]
+  },
+  {
+   "type": "stat",
+   "title": "Jours depuis la dernière observation",
+   "id": 13,
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 7,
+    "w": 12,
+    "x": 12,
+    "y": 31
+   },
+   "targets": [
+    {
+     "expr": "udip_data_days_since_last_observation",
+     "refId": "A",
+     "legendFormat": "__auto"
+    }
+   ]
+  },
+  {
+   "type": "row",
+   "title": "Modèle (performance ≠ dérive)",
+   "id": 14,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 38
+   },
+   "collapsed": false
+  },
+  {
+   "type": "bargauge",
+   "title": "WAPE backtest par modèle (%)",
+   "id": 15,
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 7,
+    "w": 12,
+    "x": 0,
+    "y": 39
+   },
+   "targets": [
+    {
+     "expr": "udip_model_backtest_wape",
+     "refId": "A",
+     "legendFormat": "__auto"
+    }
+   ]
+  },
+  {
+   "type": "timeseries",
+   "title": "Monitoring : PSI (dérive des données) et WAPE réalisée (performance)",
+   "id": 16,
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 7,
+    "w": 12,
+    "x": 12,
+    "y": 39
+   },
+   "targets": [
+    {
+     "expr": "udip_model_monitoring_value",
+     "refId": "A",
+     "legendFormat": "__auto"
+    }
+   ]
+  },
+  {
+   "type": "stat",
+   "title": "Lignes de prévision",
+   "id": 17,
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 7,
+    "w": 12,
+    "x": 0,
+    "y": 46
+   },
+   "targets": [
+    {
+     "expr": "udip_forecast_rows",
+     "refId": "A",
+     "legendFormat": "__auto"
+    }
+   ]
+  }
+ ]
+}

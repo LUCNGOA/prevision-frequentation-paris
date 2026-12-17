@@ -1,0 +1,16 @@
+# Reproductibilité des expériences : `dvc repro` rejoue le backtest hors ligne sur l'export versionné.
+# Prérequis : pipx install 'dvc[s3]' ; identifiants MinIO via AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY.
+stages:
+  export:
+    cmd: docker compose run --rm -v "$PWD/data:/app/data" worker python -m udip.cli export --out data/exports/site_day_features.parquet
+    outs:
+      - data/exports/site_day_features.parquet
+  backtest:
+    cmd: PYTHONPATH=src python -m udip.cli offline-backtest --data data/exports/site_day_features.parquet --out reports/metrics.json
+    deps:
+      - data/exports/site_day_features.parquet
+      - src/udip/ml
+      - src/udip/features.py
+    metrics:
+      - reports/metrics.json:
+          cache: false

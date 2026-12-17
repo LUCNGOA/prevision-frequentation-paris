@@ -1,0 +1,238 @@
+# Urban Data Intelligence Platform — orchestration Docker Compose
+#
+#   CORE (sans profil)  : postgres, minio, prefect-server, worker, api, dashboard
+#   --profile mlops     : + mlflow
+#   --profile observability : + prometheus, grafana
+#
+# Budget mémoire (limites) pensé pour un Mac 8 Go avec Docker Desktop réglé à 5 Go :
+#   CORE ≈ 3,9 Go de plafond (≈ 1,3 Go réellement utilisés au repos), MLOPS +0,5 Go, OBSERVABILITY +0,5 Go.
+# Tous les ports sont liés à 127.0.0.1 (pas d'exposition sur le réseau local).
+# Données persistantes dans des volumes nommés : `docker compose down` ne les supprime PAS,
+# `docker compose down -v` (ou ./reset.sh) les supprime.
+
+name: ${COMPOSE_PROJECT_NAME:-udip}
+
+x-app: &app
+  image: ${UDIP_IMAGE:-udip-app:local}
+  build:
+    context: .
+  env_file: .env
+  environment: &app-env
+    POSTGRES_HOST: postgres
+    POSTGRES_PORT: "5432"
+    MINIO_ENDPOINT: minio:9000
+    PREFECT_API_URL: http://prefect-server:4200/api
+    MLFLOW_TRACKING_URI: http://mlflow:5000
+    PROMETHEUS_URL: http://prometheus:9090
+    API_URL: http://api:8000
+    PREFECT_SERVER_ANALYTICS_ENABLED: "false"
+    PREFECT_LOGGING_LEVEL: INFO
+  networks: [udip]
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:16-alpine}
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-udip}
+      POSTGRES_USER: ${POSTGRES_USER:-udip}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?définir POSTGRES_PASSWORD dans .env}
+    command: >
+      postgres -c shared_buffers=128MB -c max_connections=80 -c work_mem=8MB
+               -c maintenance_work_mem=64MB -c effective_cache_size=256MB
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    ports: ["127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 512m
+    cpus: 1.0
+    networks: [udip]
+    restart: unless-stopped
+
+  minio:
+    image: ${MINIO_IMAGE:-pgsty/minio:RELEASE.2026-08-04T00-00-00Z}
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-udipminio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?définir MINIO_ROOT_PASSWORD dans .env}
+      MINIO_PROMETHEUS_AUTH_TYPE: public
+    volumes:
+      - miniodata:/data
+    ports:
+      - "127.0.0.1:${MINIO_API_HOST_PORT:-9000}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_HOST_PORT:-9001}:9001"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9000/minio/health/live || mc ready local"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 384m
+    cpus: 1.0
+    networks: [udip]
+    restart: unless-stopped
+
+  prefect-server:
+    <<: *app
+    command: ["prefect", "server", "start", "--host", "0.0.0.0", "--port", "4200"]
+    environment:
+      <<: *app-env
+      PREFECT_API_DATABASE_CONNECTION_URL: postgresql+asyncpg://${POSTGRES_USER:-udip}:${POSTGRES_PASSWORD}@postgres:5432/prefect
+      PREFECT_UI_API_URL: http://localhost:${PREFECT_HOST_PORT:-4200}/api
+      PREFECT_SERVER_API_HOST: 0.0.0.0
+      PREFECT_API_URL: ""
+    ports: ["127.0.0.1:${PREFECT_HOST_PORT:-4200}:4200"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:4200/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    mem_limit: 640m
+    cpus: 1.0
+
+  worker:
+    <<: *app
+    command: ["python", "-m", "udip.orchestration.serve"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      minio: {condition: service_healthy}
+      prefect-server: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9101/metrics"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    mem_limit: 1536m
+    cpus: 2.0
+
+  api:
+    <<: *app
+    command: ["uvicorn", "udip.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
+    ports: ["127.0.0.1:${API_HOST_PORT:-8000}:8000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      minio: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    mem_limit: 384m
+    cpus: 1.0
+
+  dashboard:
+    <<: *app
+    command: ["streamlit", "run", "src/udip/dashboard/app.py", "--server.port", "8501", "--server.address",
+              "0.0.0.0", "--server.headless", "true", "--browser.gatherUsageStats", "false"]
+    ports: ["127.0.0.1:${DASHBOARD_HOST_PORT:-8501}:8501"]
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8501/_stcore/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    mem_limit: 512m
+    cpus: 1.0
+
+  # ------------------------------------------------------------------ MLOPS
+  mlflow:
+    <<: *app
+    profiles: [mlops]
+    command: >
+      mlflow server --host 0.0.0.0 --port 5000 --workers 1
+        --backend-store-uri postgresql+psycopg2://${POSTGRES_USER:-udip}:${POSTGRES_PASSWORD}@postgres:5432/mlflow
+        --artifacts-destination s3://mlflow --serve-artifacts
+        --allowed-hosts "mlflow,mlflow:5000,localhost,localhost:${MLFLOW_HOST_PORT:-5050},127.0.0.1,127.0.0.1:${MLFLOW_HOST_PORT:-5050}"
+    environment:
+      <<: *app-env
+      MLFLOW_S3_ENDPOINT_URL: http://minio:9000
+      MLFLOW_SERVER_ENABLE_JOB_EXECUTION: "false"
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-udipminio}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+    ports: ["127.0.0.1:${MLFLOW_HOST_PORT:-5050}:5000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      minio: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:5000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    mem_limit: 640m
+    cpus: 1.0
+
+  # ------------------------------------------------------------------ OBSERVABILITY
+  prometheus:
+    image: ${PROMETHEUS_IMAGE:-prom/prometheus:v3.17.0}
+    profiles: [observability]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --storage.tsdb.retention.size=512MB
+    volumes:
+      - ./docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheusdata:/prometheus
+    ports: ["127.0.0.1:${PROMETHEUS_HOST_PORT:-9090}:9090"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    mem_limit: 256m
+    cpus: 0.5
+    networks: [udip]
+    restart: unless-stopped
+
+  grafana:
+    image: ${GRAFANA_IMAGE:-grafana/grafana-oss:13.0.2}
+    profiles: [observability]
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?définir GRAFANA_ADMIN_PASSWORD dans .env}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      UDIP_PG_USER: ${POSTGRES_USER:-udip}
+      UDIP_PG_PASSWORD: ${POSTGRES_PASSWORD}
+      UDIP_PG_DB: ${POSTGRES_DB:-udip}
+    volumes:
+      - ./docker/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./docker/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    ports: ["127.0.0.1:${GRAFANA_HOST_PORT:-3000}:3000"]
+    depends_on:
+      prometheus: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/api/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    mem_limit: 256m
+    cpus: 0.5
+    networks: [udip]
+    restart: unless-stopped
+
+networks:
+  udip: {}
+
+# Volumes nommés par projet Compose (<projet>_pgdata, …) : persistants entre `down`/`up`.
+volumes:
+  pgdata: {}
+  miniodata: {}
+  prometheusdata: {}
+  grafanadata: {}
